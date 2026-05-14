@@ -1,0 +1,241 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Tomar Pedido - Sistema</title>
+    <style>
+        body { font-family: 'Segoe UI', sans-serif; background: #f0f2f5; padding: 15px; margin: 0; }
+        .container { max-width: 600px; margin: auto; background: white; padding: 20px; border-radius: 15px; box-shadow: 0 10px 30px rgba(0,0,0,0.1); }
+        
+        .header-pedido { background: #007bff; color: white; padding: 15px; border-radius: 10px; margin-bottom: 20px; }
+        .fila-header { display: flex; justify-content: space-around; align-items: center; gap: 10px; }
+        .header-pedido select, .header-pedido input { padding: 8px; border-radius: 5px; border: none; font-size: 1em; outline: none; }
+        .header-pedido input { width: 60px; text-align: center; font-weight: bold; }
+
+        .plato-card { 
+            background: #fff; border: 1px solid #ddd; border-radius: 10px; 
+            padding: 15px; margin-bottom: 15px; display: flex; flex-direction: column; gap: 10px;
+            /* La transición hace que se vea bonito si cambia algo */
+            transition: all 0.3s ease;
+        }
+
+        .fila-superior { display: flex; justify-content: space-between; align-items: center; }
+        .nombre-plato { font-weight: bold; font-size: 1.1em; color: #333; }
+        
+        .controles { display: flex; align-items: center; gap: 12px; }
+        .btn-circular { width: 35px; height: 35px; border-radius: 50%; border: none; font-weight: bold; cursor: pointer; font-size: 1.2em; color: white; transition: 0.2s; }
+        .btn-restar { background: #e53935; }
+        .btn-sumar { background: #43a047; }
+        .btn-circular:active { transform: scale(0.9); }
+        .contador { font-weight: bold; font-size: 1.2em; min-width: 25px; text-align: center; }
+
+        /* Estilo para las filas de entrada individuales */
+        .bloque-instancia {
+            background: #f8f9fa; border: 1px solid #eee; padding: 8px; border-radius: 8px;
+            margin-top: 5px; position: relative;
+        }
+
+        .selector-entrada, .nota-extra { 
+            width: 100%; padding: 10px; border-radius: 5px; border: 1px solid #ccc; 
+            background: #f9f9f9; font-size: 0.9em; box-sizing: border-box; margin-top: 5px;
+        }
+        
+        .nota-extra { border: 1px dashed #007bff; background: #eef6ff; }
+
+        .btn-enviar { width: 100%; background: #28a745; color: white; border: none; padding: 18px; border-radius: 10px; font-size: 1.2em; font-weight: bold; cursor: pointer; margin-top: 10px; box-shadow: 0 4px 10px rgba(40,167,69,0.3); }
+        .btn-cancelar { width: 100%; background: #6c757d; color: white; border: none; padding: 12px; border-radius: 10px; font-size: 1em; cursor: pointer; margin-top: 10px; }
+
+        #btn-sync-fs {
+            position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(98, 0, 234, 0.95); color: white;
+            display: none; flex-direction: column; align-items: center; justify-content: center;
+            z-index: 9999; text-align: center; padding: 20px; box-sizing: border-box;
+        }
+        .btn-activar-ahora {
+            background: white; color: #6200ea; border: none; padding: 15px 30px;
+            border-radius: 30px; font-weight: bold; font-size: 1.2em; margin-top: 20px; cursor: pointer;
+            box-shadow: 0 5px 15px rgba(0,0,0,0.3);
+        }
+    </style>
+</head>
+<body>
+
+    <div id="btn-sync-fs">
+        <h2 style="margin:0;">PANTALLA COMPLETA REQUERIDA</h2>
+        <p>El sistema está configurado para modo Kiosco.</p>
+        <button class="btn-activar-ahora" onclick="forzarFullScreen()">ACTIVAR AHORA 📱</button>
+    </div>
+
+    <div class="container">
+        <div class="header-pedido">
+            <div class="fila-header">
+                <div>
+                    <label>Tipo:</label>
+                    <select id="tipo_servicio" onchange="actualizarInterfazMesa()">
+                        <option value="Mesa">Mesa</option>
+                        <option value="Para Llevar">Para Llevar</option>
+                    </select>
+                </div>
+                <div id="cont-mesa">
+                    <label>N°:</label>
+                    <input type="number" id="mesa_num" placeholder="0">
+                </div>
+            </div>
+        </div>
+
+        <h3 style="color: #555; border-bottom: 2px solid #eee; padding-bottom: 5px;">Menú del Día</h3>
+        <div id="lista_menu"><p style="text-align: center; color: #999;">Cargando platos...</p></div>
+
+        <button class="btn-enviar" onclick="enviarOrden()">ENVIAR PEDIDO</button>
+        <button class="btn-cancelar" onclick="cancelarPedido()">CANCELAR / VOLVER</button>
+    </div>
+
+<script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-app.js";
+    import { getDatabase, ref, push, onValue } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-database.js";
+
+    const firebaseConfig = {
+        apiKey: "AIzaSyA9-lutsFxFyph7nJC-hP9N7s9yFEJf0t0",
+        databaseURL: "https://miorganizadormenus-default-rtdb.firebaseio.com",
+    };
+
+    const app = initializeApp(firebaseConfig);
+    const db = getDatabase(app);
+
+    let pedidosLista = []; 
+    let opcionesEntradas = "";
+    let estadoPantallaBD = false; 
+
+    // --- LÓGICA PANTALLA COMPLETA ---
+    const capaSync = document.getElementById('btn-sync-fs');
+    onValue(ref(db, 'ajustes/pantalla_completa'), (snap) => {
+        estadoPantallaBD = snap.val();
+        validarEstadoPantalla();
+    });
+
+    function validarEstadoPantalla() {
+        const estaEnFS = !!document.fullscreenElement;
+        capaSync.style.display = (estadoPantallaBD === true && !estaEnFS) ? 'flex' : 'none';
+    }
+    setInterval(validarEstadoPantalla, 1000);
+
+    // --- CARGA DE DATOS ---
+    window.forzarFullScreen = () => {
+        document.documentElement.requestFullscreen().then(() => {
+            capaSync.style.display = 'none';
+        });
+    };
+
+    onValue(ref(db, 'menu_dia/entradas'), (snap) => {
+        opcionesEntradas = '<option value="Sin entrada">-- Sin entrada --</option>';
+        if (snap.exists()) snap.forEach(h => { opcionesEntradas += `<option value="${h.val().nombre}">${h.val().nombre}</option>`; });
+        cargarPlatos();
+    });
+
+    // 👇 AQUÍ ESTÁ LA MAGIA DEL COLOR 👇
+    function cargarPlatos() {
+        onValue(ref(db, 'menu_dia/segundos'), (snap) => {
+            const contenedor = document.getElementById('lista_menu');
+            contenedor.innerHTML = '';
+            snap.forEach(hijo => {
+                const data = hijo.val();
+                const nombre = data.nombre;
+                
+                // Extraemos el color de la BD. Si no tiene, usamos un gris oscuro por defecto.
+                const colorPlato = data.color || '#333333'; 
+                
+                const idLimpio = nombre.replace(/\s+/g, '');
+                const card = document.createElement('div');
+                card.className = 'plato-card';
+                
+                // Le pintamos una barrita a la izquierda a la tarjeta entera
+                card.style.borderLeft = `5px solid ${colorPlato}`; 
+
+                card.innerHTML = `
+                    <div class="fila-superior">
+                        <div class="nombre-plato" style="color: ${colorPlato}">${nombre}</div> 
+                        <div class="controles">
+                            <button class="btn-circular btn-restar" onclick="quitarUltimo('${nombre}')">-</button>
+                            <span class="contador" id="num-${idLimpio}">0</span>
+                            <button class="btn-circular btn-sumar" onclick="agregarNuevo('${nombre}')">+</button>
+                        </div>
+                    </div>
+                    <div id="instancias-${idLimpio}"></div>
+                `;
+                contenedor.appendChild(card);
+            });
+        });
+    }
+
+    // --- LÓGICA DE INSTANCIAS ---
+    window.agregarNuevo = (nombre) => {
+        const idUnico = Date.now() + Math.random();
+        const idLimpio = nombre.replace(/\s+/g, '');
+        
+        pedidosLista.push({ id: idUnico, nombre: nombre, entrada: "Sin entrada", nota: "" });
+
+        const bloque = document.createElement('div');
+        bloque.className = 'bloque-instancia';
+        bloque.id = `bloque-${idUnico}`;
+        bloque.innerHTML = `
+            <select class="selector-entrada" onchange="actualizarInstancia('${idUnico}', 'entrada', this.value)">
+                ${opcionesEntradas}
+            </select>
+            <input type="text" class="nota-extra" placeholder="Nota..." oninput="actualizarInstancia('${idUnico}', 'nota', this.value)">
+        `;
+        document.getElementById(`instancias-${idLimpio}`).appendChild(bloque);
+        actualizarContadorVisual(nombre);
+    };
+
+    window.quitarUltimo = (nombre) => {
+        const index = pedidosLista.map(p => p.nombre).lastIndexOf(nombre);
+        if (index !== -1) {
+            const id = pedidosLista[index].id;
+            document.getElementById(`bloque-${id}`).remove();
+            pedidosLista.splice(index, 1);
+        }
+        actualizarContadorVisual(nombre);
+    };
+
+    window.actualizarInstancia = (id, campo, valor) => {
+        const item = pedidosLista.find(p => p.id == id);
+        if (item) item[campo] = valor;
+    };
+
+    function actualizarContadorVisual(nombre) {
+        const cant = pedidosLista.filter(p => p.nombre === nombre).length;
+        document.getElementById(`num-${nombre.replace(/\s+/g, '')}`).innerText = cant;
+    }
+
+    window.actualizarInterfazMesa = () => {
+        const tipo = document.getElementById('tipo_servicio').value;
+        document.getElementById('cont-mesa').style.opacity = (tipo === "Para Llevar") ? "0.3" : "1";
+        document.getElementById('mesa_num').disabled = (tipo === "Para Llevar");
+    };
+
+    window.enviarOrden = () => {
+        const tipo = document.getElementById('tipo_servicio').value;
+        const mesa = document.getElementById('mesa_num').value;
+        if (tipo === "Mesa" && !mesa) return alert("Ingresa la mesa.");
+        if (pedidosLista.length === 0) return alert("Selecciona algo.");
+
+        let detalles = pedidosLista.map(p => {
+            let ent = p.entrada === "Sin entrada" ? "" : `+ ${p.entrada}`;
+            let nt = p.nota ? ` [${p.nota}]` : "";
+            return `1x ${p.nombre} ${ent}${nt}`;
+        });
+
+        const destino = (tipo === "Para Llevar") ? "PARA LLEVAR" : `Mesa ${mesa}`;
+        push(ref(db, 'pedidos_activos'), {
+            mesa: destino,
+            platos: detalles.join(' | '),
+            hora: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+            servido: false, pagado: false
+        }).then(() => window.location.href = "index.html");
+    };
+
+    window.cancelarPedido = () => { if(confirm("¿Salir?")) window.location.href = "index.html"; };
+</script>
+</body>
+</html>

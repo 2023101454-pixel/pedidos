@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Admin Menú - Edición Rápida</title>
+    <style>
+        body { font-family: sans-serif; background: #eef2f3; margin: 0; padding: 10px; display: flex; flex-direction: column; align-items: center; }
+        
+        /* Botón Volver al Inicio */
+        .nav-header { width: 100%; max-width: 900px; margin-bottom: 15px; }
+        .btn-home { 
+            display: inline-block; text-decoration: none; background: #343a40; color: white; 
+            padding: 10px 20px; border-radius: 5px; font-weight: bold; font-size: 14px; box-shadow: 0 2px 4px rgba(0,0,0,0.2);
+        }
+
+        .container { width: 100%; max-width: 900px; display: grid; grid-template-columns: 1fr 1fr; gap: 15px; }
+        
+        /* Tarjetas */
+        .card { background: white; padding: 15px; border-radius: 8px; box-shadow: 0 2px 5px rgba(0,0,0,0.1); height: fit-content; }
+        h2 { margin: 0 0 10px 0; font-size: 1.1em; color: #333; border-bottom: 2px solid #007bff; padding-bottom: 5px; text-transform: uppercase; }
+
+        /* Formulario */
+        .seccion-form { display: flex; flex-direction: column; gap: 10px; }
+        label { font-weight: bold; font-size: 0.8em; color: #666; }
+        input { padding: 12px; border: 1px solid #ccc; border-radius: 4px; font-size: 16px; width: 100%; box-sizing: border-box; }
+        
+        .btn { border: none; padding: 12px; border-radius: 4px; font-weight: bold; cursor: pointer; color: white; width: 100%; margin-top: 5px; }
+        .btn-add { background: #28a745; }
+        .btn-update { background: #007bff; }
+        .btn-reset { background: #dc3545; font-size: 12px; margin-top: 20px; }
+
+        /* Lista Visual */
+        .item-lista { background: #f9f9f9; padding: 10px; border-radius: 5px; border-left: 4px solid #007bff; margin-bottom: 8px; display: flex; justify-content: space-between; align-items: center; }
+        .texto-item { flex-grow: 1; margin-right: 10px; }
+        .controles { display: flex; gap: 5px; }
+
+        /* Iconos simples */
+        .btn-icon { background: #eee; border: 1px solid #ddd; padding: 5px 8px; border-radius: 4px; cursor: pointer; font-size: 14px; }
+        .btn-edit { color: #007bff; }
+        .btn-del { color: #dc3545; }
+
+        /* Responsive para celular */
+        @media (max-width: 600px) {
+            .container { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+
+<div class="nav-header">
+    <a href="index.html" class="btn-home">🏠 VOLVER AL INICIO</a>
+</div>
+
+<div class="container">
+    <div class="card">
+        <h2>Panel de Registro</h2>
+        <div class="seccion-form">
+            <label>ENTRADAS (Sopa / Ensalada)</label>
+            <input type="text" id="in_entrada" placeholder="Escribir entrada...">
+            <button class="btn btn-add" onclick="guardarDato('entradas', 'in_entrada')">AGREGAR ENTRADA</button>
+
+            <label style="margin-top:15px;">PLATOS (Segundos)</label>
+            <input type="text" id="in_segundo" placeholder="Escribir plato principal...">
+            <button class="btn btn-update" onclick="guardarDato('segundos', 'in_segundo')">AGREGAR SEGUNDO</button>
+        </div>
+
+        <button class="btn btn-reset" onclick="reiniciar()">REINICIAR TODO EL DÍA</button>
+    </div>
+
+    <div class="card">
+        <h2>Menú Registrado</h2>
+        
+        <p style="font-size: 0.8em; font-weight: bold; color: #007bff;">ENTRADAS:</p>
+        <div id="lista_entradas"></div>
+
+        <p style="font-size: 0.8em; font-weight: bold; color: #28a745; margin-top: 20px;">SEGUNDOS:</p>
+        <div id="lista_segundos"></div>
+    </div>
+</div>
+
+<script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-app.js";
+    import { getDatabase, ref, push, onValue, remove, update } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-database.js";
+
+    const firebaseConfig = {
+        apiKey: "AIzaSyA9-lutsFxFyph7nJC-hP9N7s9yFEJf0t0",
+        authDomain: "miorganizadormenus.firebaseapp.com",
+        databaseURL: "https://miorganizadormenus-default-rtdb.firebaseio.com",
+        projectId: "miorganizadormenus",
+        storageBucket: "miorganizadormenus.firebasestorage.app",
+        messagingSenderId: "1017099396181",
+        appId: "1:1017099396181:web:43f0152fe3a52b9749a0dc"
+    };
+
+    const app = initializeApp(firebaseConfig);
+    const db = getDatabase(app);
+
+    // --- LÓGICA DE COLORES ---
+    function obtenerColorPlato(nombrePlato) {
+        const txt = nombrePlato.toLowerCase();
+        if (txt.includes('tallarin') || txt.includes('tallarines')) return '#1976d2'; 
+        if (txt.includes('frejol') || txt.includes('frijol')) return '#795548'; 
+        if (txt.includes('arroz')) return '#e65100'; 
+        if (txt.includes('pollo')) return '#d84315'; 
+        if (txt.includes('lomo') || txt.includes('carne')) return '#c62828'; 
+        if (txt.includes('ceviche') || txt.includes('pescado') || txt.includes('mariscos')) return '#00838f'; 
+        return '#333333'; 
+    }
+
+    // GUARDAR O AGREGAR (Incluye el color en la BD al crearlo)
+    window.guardarDato = function(rama, idInput) {
+        const val = document.getElementById(idInput).value;
+        if (val) {
+            const colorAsignado = obtenerColorPlato(val);
+            push(ref(db, 'menu_dia/' + rama), { 
+                nombre: val,
+                color: colorAsignado // Se guarda directamente en Firebase
+            });
+            document.getElementById(idInput).value = '';
+        }
+    };
+
+    // ESCUCHAR ENTRADAS
+    onValue(ref(db, 'menu_dia/entradas'), (snap) => {
+        dibujarLista(snap, 'lista_entradas', 'entradas');
+    });
+
+    // ESCUCHAR SEGUNDOS
+    onValue(ref(db, 'menu_dia/segundos'), (snap) => {
+        dibujarLista(snap, 'lista_segundos', 'segundos');
+    });
+
+    // FUNCION PARA DIBUJAR LA LISTA (AQUÍ ESTÁ LA MAGIA QUE PEDÍAS)
+    function dibujarLista(snapshot, idContenedor, rama) {
+        const div = document.getElementById(idContenedor);
+        div.innerHTML = '';
+        snapshot.forEach((hijo) => {
+            const data = hijo.val();
+            const item = document.createElement('div');
+            item.className = 'item-lista';
+            
+            // 👉 Solo buscamos el color en la BD. Si no hay, ponemos gris.
+            const colorTxt = data.color || '#333333'; 
+            
+            // 👉 Lo usamos para pintar el borde y el texto directamente
+            item.style.borderLeftColor = colorTxt; 
+            item.innerHTML = `
+                <div class="texto-item"><strong style="color: ${colorTxt}">${data.nombre}</strong></div>
+                <div class="controles">
+                    <button class="btn-icon btn-edit" onclick="editar('${rama}', '${hijo.key}', '${data.nombre}')">✏️</button>
+                    <button class="btn-icon btn-del" onclick="borrar('${rama}', '${hijo.key}')">🗑️</button>
+                </div>
+            `;
+            div.appendChild(item);
+        });
+    }
+
+    // EDITAR (Recalcula el color solo si cambias el nombre)
+    window.editar = function(rama, id, nombreActual) {
+        const nuevoNombre = prompt("Editar nombre:", nombreActual);
+        if (nuevoNombre && nuevoNombre !== nombreActual) {
+            const nuevoColor = obtenerColorPlato(nuevoNombre);
+            update(ref(db, `menu_dia/${rama}/${id}`), { 
+                nombre: nuevoNombre,
+                color: nuevoColor 
+            });
+        }
+    };
+
+    // BORRAR
+    window.borrar = function(rama, id) {
+        if (confirm("¿Eliminar este elemento?")) {
+            remove(ref(db, `menu_dia/${rama}/${id}`));
+        }
+    };
+
+    // REINICIAR TODO
+    window.reiniciar = function() {
+        if (confirm("¿BORRAR TODO EL MENÚ?") && confirm("¿SEGURO?")) {
+            remove(ref(db, 'menu_dia'));
+        }
+    };
+</script>
+
+</body>
+</html>

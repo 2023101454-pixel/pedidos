@@ -1,0 +1,574 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Cocina - Panel de Control</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.5.28/jspdf.plugin.autotable.min.js"></script>
+    
+    <style>
+        /* REGLA CRUCIAL PARA EVITAR DESBORDAMIENTOS EN PANTALLA */
+        *, *::before, *::after { box-sizing: border-box; }
+
+        body { font-family: 'Segoe UI', sans-serif; background-color: #f4f7f6; padding: 15px; margin: 0; }
+        
+        /* HEADER - Menú horizontal deslizable */
+        .header { 
+            display: flex; align-items: center; justify-content: space-between;
+            background: #343a40; padding: 12px 15px; color: white; border-radius: 10px; 
+            margin-bottom: 10px; box-shadow: 0 4px 10px rgba(0,0,0,0.2);
+            overflow-x: auto; 
+            white-space: nowrap; 
+            gap: 15px;
+        }
+
+        .header::-webkit-scrollbar { height: 0px; background: transparent; }
+
+        .header-left { display: flex; align-items: center; gap: 10px; flex-shrink: 0; }
+        .nav-buttons { display: flex; gap: 8px; flex-shrink: 0; align-items: center; }
+
+        /* Estilos de botones */
+        .btn-tomar { background: #28a745; color: white; text-decoration: none; padding: 10px 15px; border-radius: 5px; font-weight: bold; font-size: 0.9em; flex-shrink: 0; }
+        .btn-ver-pagados { background: #ffc107; color: #333; border: none; padding: 10px 15px; border-radius: 5px; font-weight: bold; cursor: pointer; flex-shrink: 0; }
+        .btn-editar-lista { background: #17a2b8; color: white; border: none; padding: 10px 15px; border-radius: 5px; font-weight: bold; cursor: pointer; flex-shrink: 0; }
+        .btn-guardar { background: #28a745; color: white; border: none; padding: 10px 15px; border-radius: 5px; font-weight: bold; cursor: pointer; flex-shrink: 0; box-shadow: 0 0 10px rgba(40,167,69,0.5); animation: pulse 1.5s infinite; }
+        
+        .btn-terminar { background: #dc3545; color: white; border: none; padding: 10px 15px; border-radius: 5px; font-weight: bold; cursor: pointer; font-size: 0.9em; flex-shrink: 0; }
+        .btn-config { background: #6c757d; color: white; text-decoration: none; padding: 10px 15px; border-radius: 5px; font-weight: bold; font-size: 0.9em; flex-shrink: 0; }
+        .btn-borrar { background: #e65100; color: white; border: none; padding: 10px 15px; border-radius: 5px; font-weight: bold; cursor: pointer; font-size: 0.9em; flex-shrink: 0; }
+
+        @keyframes pulse { 0% { box-shadow: 0 0 0 0 rgba(40, 167, 69, 0.7); } 70% { box-shadow: 0 0 0 10px rgba(40, 167, 69, 0); } 100% { box-shadow: 0 0 0 0 rgba(40, 167, 69, 0); } }
+
+        /* MINI CONTADOR FLOTANTE */
+        .mini-stats {
+            display: inline-flex; gap: 12px; background: #ffffff; padding: 4px 12px;
+            border-radius: 20px; font-size: 0.75em; font-weight: bold; color: #666;
+            box-shadow: 0 2px 5px rgba(0,0,0,0.1); border: 1px solid #ddd;
+            margin-bottom: 15px; margin-left: auto; justify-content: flex-end;
+        }
+        .mini-stats span { font-size: 1.1em; margin-left: 3px; }
+        .st-espera span { color: #ff6d00; }
+        .st-servido span { color: #455a64; }
+        .st-pagado span { color: #2e7d32; }
+        .st-total span { color: #000; }
+
+        .cont-derecha { display: flex; justify-content: flex-end; width: 100%; }
+
+        /* BOTONES FLOTANTES: PANTALLA COMPLETA Y VER CARTA */
+        .btn-fullscreen {
+            position: fixed; bottom: 20px; right: 20px; z-index: 1000;
+            background: #6200ea; color: white; border: none; border-radius: 50%;
+            width: 60px; height: 60px; font-size: 1.5em; cursor: pointer;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.3); display: flex; align-items: center; justify-content: center;
+        }
+        
+        .btn-carta {
+            position: fixed; bottom: 90px; right: 20px; z-index: 1000;
+            background: #ff9800; color: white; border: none; border-radius: 30px;
+            padding: 12px 20px; font-size: 1em; cursor: pointer; text-decoration: none;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.3); display: flex; align-items: center; justify-content: center;
+            font-weight: bold;
+        }
+
+        /* CAPA DE BLOQUEO PANTALLA COMPLETA */
+        #btn-sync-fs {
+            position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(98, 0, 234, 0.95); color: white;
+            display: none; flex-direction: column; align-items: center; justify-content: center;
+            z-index: 9999; text-align: center; padding: 20px; box-sizing: border-box;
+        }
+        .btn-activar-ahora {
+            background: white; color: #6200ea; border: none; padding: 15px 30px;
+            border-radius: 30px; font-weight: bold; font-size: 1.2em; margin-top: 20px; cursor: pointer;
+            box-shadow: 0 5px 15px rgba(0,0,0,0.3);
+        }
+
+        #fs-indicator {
+            position: fixed; top: 5px; left: 50%; transform: translateX(-50%);
+            background: #6200ea; color: white; padding: 2px 10px; border-radius: 20px;
+            font-size: 0.7em; display: none; z-index: 2000;
+        }
+
+        .grid-pedidos { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 20px; }
+        .card-pedido { 
+            position: relative; background: white; border-radius: 12px; box-shadow: 0 6px 12px rgba(0,0,0,0.1); 
+            border-top: 8px solid #ffc107; overflow: hidden; display: flex; flex-direction: column;
+        }
+
+        .card-pedido.pagado { display: none; border-top-color: #d32f2f; background-color: #ffebee; }
+        .grid-pedidos.ver-todo .card-pedido.pagado { display: flex; }
+        .card-pedido.servido { background-color: #cfd8dc !important; border-top-color: #455a64 !important; }
+
+        .watermark {
+            display: none; position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%) rotate(-25deg);
+            font-size: 3.5rem; font-weight: 900; pointer-events: none; z-index: 10; text-transform: uppercase;
+            border: 8px solid; padding: 5px 15px;
+        }
+        .wm-pagado { color: rgba(211, 47, 47, 0.5); border-color: rgba(211, 47, 47, 0.5); }
+        .wm-servido { color: rgba(69, 90, 100, 0.5); border-color: rgba(69, 90, 100, 0.5); }
+        .card-pedido.pagado .wm-pagado { display: block; }
+        .card-pedido.servido .wm-servido { display: block; }
+
+        .mesa-info { background: #f8f9fa; padding: 12px 15px; font-size: 1.2em; font-weight: bold; display: flex; justify-content: space-between; }
+        .lista-items { padding: 15px; flex-grow: 1; display: flex; flex-direction: column; gap: 8px; }
+        .item-plato { display: flex; align-items: center; gap: 10px; border-bottom: 1px dashed #ccc; padding-bottom: 5px; font-weight: 500; }
+        
+        .cantidad { background: #212121; color: white; padding: 4px 8px; border-radius: 4px; font-weight: bold; }
+        .etiqueta-plato { padding: 4px 10px; border-radius: 6px; color: white; font-weight: 800; display: inline-block; text-shadow: 1px 1px 2px rgba(0,0,0,0.4); box-shadow: 0 2px 4px rgba(0,0,0,0.1);}
+
+        /* ESTILOS DE EDICIÓN (AQUÍ ESTÁ LA CORRECCIÓN PRINCIPAL) */
+        .controles-edicion { display: none; width: 100%; gap: 8px; }
+        .modo-edicion .texto-plato { display: none; }
+        .modo-edicion .controles-edicion { display: flex; align-items: center; }
+        
+        .input-plato { 
+            flex-grow: 1; 
+            min-width: 0; /* Corrección: Permite que el input se encoja para no romper la pantalla */
+            width: 100%;
+            padding: 8px; 
+            border: 2px solid #17a2b8; 
+            border-radius: 5px; 
+            font-size: 1em; 
+            outline: none; 
+        }
+        
+        .btn-eliminar-plato { 
+            flex-shrink: 0; /* Corrección: Evita que el botón de borrar se reduzca de tamaño o desaparezca */
+            background: #dc3545; 
+            color: white; 
+            border: none; 
+            padding: 8px 12px; 
+            border-radius: 5px; 
+            cursor: pointer; 
+            font-size: 1em; 
+        }
+
+        /* BOTÓN AGREGAR OTRO PLATO */
+        .btn-agregar-plato {
+            display: none; background: #e0f7fa; color: #006064; border: 2px dashed #00bcd4;
+            padding: 10px; border-radius: 5px; font-weight: bold; cursor: pointer;
+            text-align: center; margin-top: 5px; width: 100%;
+        }
+        .modo-edicion .btn-agregar-plato { display: block; }
+        .btn-agregar-plato:hover { background: #b2ebf2; }
+
+        .acciones { display: flex; border-top: 1px solid #eee; position: relative; z-index: 20; }
+        .btn-accion { flex: 1; padding: 15px; border: none; cursor: pointer; font-weight: bold; }
+        .btn-servir { background: #bbdefb; color: #0d47a1; }
+        .btn-pagar { background: #c8e6c9; color: #1b5e20; border-left: 1px solid #eee; }
+
+        .active-servido { background: #455a64 !important; color: white !important; }
+        .active-pagado { background: #b71c1c !important; color: white !important; }
+
+        .status { 
+            background: #ff6d00; color: white; 
+            padding: 8px; text-align: center; font-size: 0.9em; font-weight: 900; 
+            letter-spacing: 1px;
+        }
+        .card-pedido.servido .status { background: #546e7a; }
+        .card-pedido.pagado .status { background: #c62828; }
+    </style>
+</head>
+<body>
+
+    <div id="btn-sync-fs">
+        <h2 style="margin:0;">PANTALLA COMPLETA REQUERIDA</h2>
+        <p>El panel de cocina debe operar en modo pantalla completa.</p>
+        <button class="btn-activar-ahora" onclick="forzarFullScreen()">ACTIVAR AHORA 📱</button>
+    </div>
+
+    <div id="fs-indicator">PANTALLA COMPLETA</div>
+
+    <div class="header">
+        <div class="header-left">
+            <span style="font-weight: bold; font-size: 1.2em;">👨‍🍳</span>
+            <a href="tomar_pedido.html" class="btn-tomar">+ PEDIDO</a>
+            <button class="btn-ver-pagados" onclick="toggleVistaPagados()">👁️ VER PAGADOS</button>
+            <button id="btn-editar-pedidos" class="btn-editar-lista" onclick="toggleEdicionGlobal()">✏️ EDITAR PEDIDOS</button>
+            <button id="btn-guardar-cambios" class="btn-guardar" style="display: none;" onclick="guardarCambiosGlobales()">💾 GUARDAR CAMBIOS</button>
+        </div>
+        <div class="nav-buttons">
+            <button class="btn-terminar" onclick="terminarLabor()">📄 PDF</button>
+            <a href="agregar.html" class="btn-config">⚙️</a>
+            <button class="btn-borrar" onclick="borrarTodosLosPedidos()">🗑️ BORRAR</button>
+        </div>
+    </div>
+
+    <div class="cont-derecha">
+        <div class="mini-stats">
+            <div class="st-total">Total:<span id="ct-total">0</span></div>
+            <div class="st-espera">Espera:<span id="ct-espera">0</span></div>
+            <div class="st-servido">Servidos:<span id="ct-servidos">0</span></div>
+            <div class="st-pagado">Pagados:<span id="ct-pagados">0</span></div>
+        </div>
+    </div>
+
+    <a href="carta.html" class="btn-carta" title="Ver Carta de Platos">📋CRTA</a>
+    <button class="btn-fullscreen" onclick="toggleFullScreen()" title="Pantalla Completa">📱</button>
+
+    <div class="grid-pedidos" id="contenedor_pedidos"></div>
+
+<script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-app.js";
+    import { getDatabase, ref, onValue, update, remove } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-database.js";
+
+    const firebaseConfig = {
+        apiKey: "AIzaSyA9-lutsFxFyph7nJC-hP9N7s9yFEJf0t0",
+        databaseURL: "https://miorganizadormenus-default-rtdb.firebaseio.com",
+    };
+
+    const app = initializeApp(firebaseConfig);
+    const db = getDatabase(app);
+
+    // --- LÓGICA DEL GUARDIÁN ---
+    let estadoPantallaBD = false;
+    const capaSync = document.getElementById('btn-sync-fs');
+    const indicador = document.getElementById('fs-indicator');
+
+    function validarEstadoPantalla() {
+        const estaEnFS = !!document.fullscreenElement;
+        indicador.style.display = estaEnFS ? 'block' : 'none';
+
+        if (estadoPantallaBD === true && !estaEnFS) {
+            if (capaSync.style.display !== 'flex') capaSync.style.display = 'flex';
+        } else {
+            if (capaSync.style.display !== 'none') capaSync.style.display = 'none';
+        }
+    }
+
+    setInterval(validarEstadoPantalla, 1000);
+
+    window.forzarFullScreen = () => {
+        const doc = document.documentElement;
+        if (doc.requestFullscreen) {
+            doc.requestFullscreen().then(() => {
+                capaSync.style.display = 'none';
+                if (screen.orientation && screen.orientation.lock) {
+                    screen.orientation.lock("portrait").catch(() => {});
+                }
+            }).catch(err => console.warn(err));
+        }
+    };
+
+    onValue(ref(db, 'ajustes/pantalla_completa'), (snap) => {
+        estadoPantallaBD = snap.val();
+        validarEstadoPantalla();
+    });
+
+    window.borrarTodosLosPedidos = async () => {
+        const confirmar1 = confirm("⚠️ ¿ESTÁS SEGURO?\nEsto borrará TODOS los pedidos de la pantalla de cocina y de la base de datos.");
+        if (confirmar1) {
+            const confirmar2 = confirm("🚨 ÚLTIMA ADVERTENCIA:\n¿Realmente quieres vaciar toda la lista de pedidos? Esta acción no se puede deshacer.");
+            if (confirmar2) {
+                try {
+                    await remove(ref(db, 'pedidos_activos'));
+                    alert("✅ Todos los pedidos han sido borrados con éxito.");
+                } catch (error) {
+                    alert("❌ Error al borrar los pedidos: " + error.message);
+                }
+            }
+        }
+    };
+
+    // --- FUNCIÓN DE COLORES AUTOMÁTICOS MEJORADA ---
+    const paletaColoresFuertes = [
+        '#D32F2F', '#1976D2', '#388E3C', '#E65100', '#8E24AA', 
+        '#00838F', '#BF360C', '#4527A0', '#AD1457', '#00695C', 
+        '#827717', '#4E342E', '#37474F', '#C2185B', '#F57C00'
+    ];
+    
+    function obtenerColorPlato(nombrePlato) {
+        let hash = 0;
+        const txt = nombrePlato.trim().toUpperCase();
+        for (let i = 0; i < txt.length; i++) {
+            hash = txt.charCodeAt(i) + ((hash << 5) - hash);
+        }
+        const index = Math.abs(hash) % paletaColoresFuertes.length;
+        return paletaColoresFuertes[index];
+    }
+
+    // --- LÓGICA DE PEDIDOS, CONTADORES Y EDICIÓN ---
+    let datosLocales = {};
+    let modoEdicion = false;
+
+    onValue(ref(db, 'pedidos_activos'), (snap) => {
+        datosLocales = {};
+        if (snap.exists()) {
+            snap.forEach(hijo => {
+                datosLocales[hijo.key] = hijo.val();
+            });
+        }
+        
+        if (!modoEdicion) {
+            renderizarPantalla();
+        }
+    });
+
+    function renderizarPantalla() {
+        const contenedor = document.getElementById('contenedor_pedidos');
+        contenedor.innerHTML = '';
+        
+        let total = 0, espera = 0, servidos = 0, pagados = 0;
+
+        if (Object.keys(datosLocales).length === 0) {
+            contenedor.innerHTML = '<div style="grid-column: 1/-1; text-align: center; color: #888; margin-top: 20px;"><h3>Aún no hay pedidos</h3></div>';
+            actualizarContadores(0, 0, 0, 0);
+            return;
+        }
+
+        for (const [id, p] of Object.entries(datosLocales)) {
+            total++;
+            if (p.pagado) { pagados++; } 
+            else if (p.servido) { servidos++; } 
+            else { espera++; }
+
+            const platos = p.platos ? p.platos.split(' | ') : [];
+            let platosHTML = '';
+
+            platos.forEach((plato, index) => {
+                let parts = plato.split('x ');
+                let cant = parts[0];
+                let resto = parts.slice(1).join('x ');
+                let itemId = `plato-${id}-${index}`;
+                
+                let colorFondoDinamico = obtenerColorPlato(resto);
+                
+                platosHTML += `
+                    <div class="item-plato" id="${itemId}">
+                        <span class="texto-plato" style="display: flex; align-items: center; gap: 8px;">
+                            <span class="cantidad">${cant}</span> 
+                            <span class="etiqueta-plato" style="background-color: ${colorFondoDinamico};">${resto}</span>
+                        </span>
+                        <div class="controles-edicion">
+                            <input type="text" class="input-plato inp-para-${id}" value="${plato}">
+                            <button class="btn-eliminar-plato" onclick="borrarPlatoVisual('${itemId}')">🗑️</button>
+                        </div>
+                    </div>
+                `;
+            });
+
+            const card = document.createElement('div');
+            card.className = `card-pedido ${p.pagado ? 'pagado' : ''} ${p.servido ? 'servido' : ''}`;
+            card.innerHTML = `
+                <div class="watermark wm-pagado">PAGADO</div>
+                <div class="watermark wm-servido">SERVIDO</div>
+                <div class="mesa-info">
+                    <span>${p.mesa}</span>
+                    <span class="hora">${p.hora || '--:--'}</span>
+                </div>
+                <div class="lista-items" id="lista-items-${id}">
+                    ${platosHTML}
+                    <button class="btn-agregar-plato" onclick="agregarPlatoNuevo('${id}')">+ Añadir otro plato</button>
+                </div>
+                <div class="status">${p.pagado ? 'MESA PAGADA' : (p.servido ? 'PLATOS ENTREGADOS' : '🔥 ESPERANDO...')}</div>
+                <div class="acciones">
+                    <button class="btn-accion btn-servir ${p.servido ? 'active-servido' : ''}" 
+                        onclick="toggleEstado('${id}', 'servido', ${p.servido || false})">
+                        ${p.servido ? 'REVERTIR' : 'SERVIDO'}
+                    </button>
+                    <button class="btn-accion btn-pagar ${p.pagado ? 'active-pagado' : ''}" 
+                        onclick="toggleEstado('${id}', 'pagado', ${p.pagado || false})">
+                        ${p.pagado ? 'REVERTIR' : 'PAGADO'}
+                    </button>
+                </div>
+            `;
+            contenedor.appendChild(card);
+        }
+
+        actualizarContadores(total, espera, servidos, pagados);
+    }
+
+    function actualizarContadores(t, e, s, p) {
+        document.getElementById('ct-total').innerText = t;
+        document.getElementById('ct-espera').innerText = e;
+        document.getElementById('ct-servidos').innerText = s;
+        document.getElementById('ct-pagados').innerText = p;
+    }
+
+    // --- FUNCIONES DE EDICIÓN Y AGREGAR PLATO ---
+    window.toggleEdicionGlobal = () => {
+        modoEdicion = !modoEdicion;
+        
+        document.getElementById('btn-editar-pedidos').style.display = modoEdicion ? 'none' : 'inline-block';
+        document.getElementById('btn-guardar-cambios').style.display = modoEdicion ? 'inline-block' : 'none';
+        
+        const contenedor = document.getElementById('contenedor_pedidos');
+        if (modoEdicion) {
+            contenedor.classList.add('modo-edicion');
+        } else {
+            contenedor.classList.remove('modo-edicion');
+            renderizarPantalla(); // Reiniciar si el usuario canceló
+        }
+    };
+
+    window.borrarPlatoVisual = (elementId) => {
+        const el = document.getElementById(elementId);
+        if (el) el.remove();
+    };
+
+    window.agregarPlatoNuevo = (idMesa) => {
+        const listaContenedor = document.getElementById(`lista-items-${idMesa}`);
+        const botonAgregar = listaContenedor.querySelector('.btn-agregar-plato');
+        const idTemporal = `plato-nuevo-${Date.now()}`;
+        
+        const divNuevo = document.createElement('div');
+        divNuevo.className = 'item-plato';
+        divNuevo.id = idTemporal;
+        divNuevo.innerHTML = `
+            <span class="texto-plato" style="display:none;"></span>
+            <div class="controles-edicion" style="display: flex;">
+                <input type="text" class="input-plato inp-para-${idMesa}" value="1x " placeholder="Ej: 1x Lomo Saltado">
+                <button class="btn-eliminar-plato" onclick="borrarPlatoVisual('${idTemporal}')">🗑️</button>
+            </div>
+        `;
+        
+        listaContenedor.insertBefore(divNuevo, botonAgregar);
+        
+        const inputNuevo = divNuevo.querySelector('.input-plato');
+        inputNuevo.focus();
+        inputNuevo.setSelectionRange(3, 3);
+    };
+
+    window.guardarCambiosGlobales = async () => {
+        const updates = {};
+        
+        for (const id of Object.keys(datosLocales)) {
+            if (document.querySelector(`.inp-para-${id}`)) {
+                const inputs = document.querySelectorAll(`.inp-para-${id}`);
+                let nuevosPlatos = [];
+                
+                inputs.forEach(inp => {
+                    let val = inp.value.trim();
+                    if (val !== '' && val !== '1x' && val !== '1x ') {
+                        nuevosPlatos.push(val);
+                    }
+                });
+                
+                if (nuevosPlatos.length > 0) {
+                    updates[`pedidos_activos/${id}/platos`] = nuevosPlatos.join(' | ');
+                } else {
+                    updates[`pedidos_activos/${id}`] = null;
+                }
+            }
+        }
+        
+        try {
+            if (Object.keys(updates).length > 0) {
+                await update(ref(db), updates);
+            }
+            modoEdicion = false;
+            document.getElementById('btn-editar-pedidos').style.display = 'inline-block';
+            document.getElementById('btn-guardar-cambios').style.display = 'none';
+            document.getElementById('contenedor_pedidos').classList.remove('modo-edicion');
+            
+            renderizarPantalla(); 
+            alert("✅ ¡Pedidos actualizados correctamente!");
+        } catch(e) {
+            alert("❌ Hubo un error al guardar: " + e.message);
+        }
+    };
+
+    window.toggleEstado = (id, campo, valorActual) => {
+        const updates = {};
+        updates[`pedidos_activos/${id}/${campo}`] = !valorActual;
+        update(ref(db), updates);
+    };
+
+    window.toggleFullScreen = async () => {
+        const doc = document.documentElement;
+        const estaEnFS = document.fullscreenElement;
+
+        try {
+            if (!estaEnFS) {
+                await doc.requestFullscreen();
+                if (screen.orientation && screen.orientation.lock) {
+                    screen.orientation.lock("portrait").catch(() => {});
+                }
+                update(ref(db, 'ajustes'), { pantalla_completa: true });
+            } else {
+                document.exitFullscreen();
+                update(ref(db, 'ajustes'), { pantalla_completa: false });
+            }
+        } catch (err) {
+            alert(`Error: ${err.message}`);
+        }
+    };
+
+    window.toggleVistaPagados = () => {
+        const grid = document.getElementById('contenedor_pedidos');
+        grid.classList.toggle('ver-todo');
+    };
+
+    // --- FUNCIÓN PDF ---
+    window.terminarLabor = () => {
+        if (!window.jspdf || !window.jspdf.jsPDF) {
+            alert("Error: La librería de PDF no ha cargado aún. Intenta en unos segundos.");
+            return;
+        }
+
+        const { jsPDF } = window.jspdf;
+        const doc = new jsPDF();
+        
+        doc.setFontSize(18);
+        doc.text("Reporte Total de Cocina", 14, 20);
+        doc.setFontSize(11);
+        doc.text("Listado de platos solicitados a lo largo del turno", 14, 28);
+        
+        let yPos = 35;
+        
+        let conteoPlatos = {};
+        let totalGeneral = 0;
+
+        for (const id in datosLocales) {
+            const p = datosLocales[id];
+            if (p.platos) {
+                const platos = p.platos.split(' | ');
+                platos.forEach(plato => {
+                    let parts = plato.split('x ');
+                    if(parts.length >= 2) {
+                        let cant = parseInt(parts[0]) || 1;
+                        let nombre = parts.slice(1).join('x ').trim().toUpperCase();
+                        
+                        if (conteoPlatos[nombre]) {
+                            conteoPlatos[nombre] += cant;
+                        } else {
+                            conteoPlatos[nombre] = cant;
+                        }
+                        totalGeneral += cant;
+                    }
+                });
+            }
+        }
+
+        let bodyResumen = [];
+        for (const [nombre, total] of Object.entries(conteoPlatos)) {
+            bodyResumen.push([nombre, total.toString()]);
+        }
+        
+        bodyResumen.push(['TOTAL DE PLATOS', totalGeneral.toString()]);
+
+        if (bodyResumen.length === 1 && totalGeneral === 0) {
+            alert("No hay pedidos activos para generar el reporte.");
+            return;
+        }
+
+        doc.autoTable({
+            startY: yPos,
+            head: [['Nombre del Plato', 'Cantidad Total']],
+            body: bodyResumen,
+            theme: 'grid',
+            headStyles: { fillColor: [52, 58, 64] },
+            didParseCell: function(data) {
+                if (data.row.index === bodyResumen.length - 1) {
+                    data.cell.styles.fontStyle = 'bold';
+                    data.cell.styles.fillColor = [200, 200, 200];
+                }
+            }
+        });
+
+        doc.save('Reporte_Cocina.pdf');
+    };
+</script>
+</body>
+</html>

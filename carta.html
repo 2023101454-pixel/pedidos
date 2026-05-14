@@ -1,0 +1,219 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Carta del Día - Menú</title>
+    <style>
+        *, *::before, *::after { box-sizing: border-box; }
+        body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; background: #eef2f3; margin: 0; padding: 15px; display: flex; flex-direction: column; align-items: center; }
+        
+        /* HEADER Y NAVEGACIÓN */
+        .nav-header { width: 100%; max-width: 800px; margin-bottom: 20px; display: flex; justify-content: space-between; align-items: center; }
+        .btn-home { 
+            display: inline-block; text-decoration: none; background: #343a40; color: white; 
+            padding: 10px 20px; border-radius: 8px; font-weight: bold; font-size: 14px;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.2); transition: background 0.3s;
+        }
+        .btn-home:hover { background: #23272b; }
+
+        .titulo-pagina { font-size: 1.5em; color: #333; margin: 0; font-weight: 800; text-transform: uppercase; }
+
+        /* CONTENEDOR PRINCIPAL */
+        .container { width: 100%; max-width: 800px; display: flex; flex-direction: column; gap: 15px; }
+        
+        /* TARJETA DE PLATO */
+        .card-plato { 
+            background: white; padding: 15px; border-radius: 10px; 
+            box-shadow: 0 4px 8px rgba(0,0,0,0.1); border-left: 6px solid #ff9800;
+            display: flex; flex-direction: column; gap: 12px;
+        }
+
+        .plato-nombre { font-size: 1.2em; font-weight: bold; color: #2c3e50; }
+
+        /* CONTROLES DE COPIA */
+        .controles { 
+            display: flex; gap: 10px; align-items: center; flex-wrap: wrap; 
+            background: #f8f9fa; padding: 10px; border-radius: 8px; border: 1px solid #e9ecef;
+        }
+
+        .input-grupo { display: flex; align-items: center; gap: 5px; flex-grow: 1; }
+        .input-grupo label { font-size: 0.85em; font-weight: bold; color: #666; }
+        
+        input[type="number"] { 
+            width: 60px; padding: 8px; border: 1px solid #ccc; border-radius: 5px; 
+            font-size: 1em; text-align: center; font-weight: bold; outline: none;
+        }
+        
+        select { 
+            flex-grow: 1; padding: 8px; border: 1px solid #ccc; border-radius: 5px; 
+            font-size: 0.95em; outline: none; background: white; min-width: 150px;
+        }
+
+        .btn-copiar { 
+            background: #28a745; color: white; border: none; padding: 10px 15px; 
+            border-radius: 5px; font-weight: bold; cursor: pointer; font-size: 0.95em; 
+            display: flex; align-items: center; gap: 5px; box-shadow: 0 2px 5px rgba(40,167,69,0.3);
+            transition: background 0.2s; white-space: nowrap;
+        }
+        .btn-copiar:active { background: #218838; transform: scale(0.98); }
+        .btn-copiar.copiado { background: #17a2b8; }
+
+        /* ESTADO CARGANDO */
+        #loading { text-align: center; color: #666; font-weight: bold; padding: 20px; }
+
+    </style>
+</head>
+<body>
+
+<div class="nav-header">
+    <a href="index.html" class="btn-home">🏠 VOLVER AL INICIO</a>
+    <h1 class="titulo-pagina">📋 Carta del Día</h1>
+</div>
+
+<div class="container" id="lista_carta">
+    <div id="loading">Cargando menú desde la base de datos... ⏳</div>
+</div>
+
+<script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-app.js";
+    import { getDatabase, ref, onValue } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-database.js";
+
+    // Configuración de Firebase
+    const firebaseConfig = {
+        apiKey: "AIzaSyA9-lutsFxFyph7nJC-hP9N7s9yFEJf0t0",
+        authDomain: "miorganizadormenus.firebaseapp.com",
+        databaseURL: "https://miorganizadormenus-default-rtdb.firebaseio.com",
+        projectId: "miorganizadormenus",
+        storageBucket: "miorganizadormenus.firebasestorage.app",
+        messagingSenderId: "1017099396181",
+        appId: "1:1017099396181:web:43f0152fe3a52b9749a0dc"
+    };
+
+    const app = initializeApp(firebaseConfig);
+    const db = getDatabase(app);
+
+    let entradasGuardadas = [];
+    let segundosGuardados = [];
+
+    // Escuchar Entradas
+    onValue(ref(db, 'menu_dia/entradas'), (snap) => {
+        entradasGuardadas = [];
+        if (snap.exists()) {
+            snap.forEach(hijo => {
+                entradasGuardadas.push(hijo.val().nombre);
+            });
+        }
+        renderizarCarta();
+    });
+
+    // Escuchar Segundos (Platos Principales)
+    onValue(ref(db, 'menu_dia/segundos'), (snap) => {
+        segundosGuardados = [];
+        if (snap.exists()) {
+            snap.forEach(hijo => {
+                segundosGuardados.push(hijo.val().nombre);
+            });
+        }
+        renderizarCarta();
+    });
+
+    // Función principal para dibujar la interfaz
+    function renderizarCarta() {
+        const contenedor = document.getElementById('lista_carta');
+        contenedor.innerHTML = '';
+
+        if (segundosGuardados.length === 0) {
+            contenedor.innerHTML = '<div style="text-align:center; padding: 20px; color: #888; background: white; border-radius: 10px;">Aún no se han registrado platos para hoy.</div>';
+            return;
+        }
+
+        // Construir las opciones de entrada en HTML
+        let opcionesEntradaHTML = `<option value="Sin entrada">-- Solo Segundo --</option>`;
+        entradasGuardadas.forEach(entrada => {
+            opcionesEntradaHTML += `<option value="${entrada}">${entrada}</option>`;
+        });
+
+        // Crear tarjeta para cada segundo
+        segundosGuardados.forEach((segundo, index) => {
+            const card = document.createElement('div');
+            card.className = 'card-plato';
+            
+            // ID único para los inputs de cada tarjeta
+            const idCant = `cant_${index}`;
+            const idEntrada = `ent_${index}`;
+            const idBtn = `btn_${index}`;
+
+            card.innerHTML = `
+                <div class="plato-nombre">🍲 ${segundo}</div>
+                <div class="controles">
+                    <div class="input-grupo">
+                        <label>Cant:</label>
+                        <input type="number" id="${idCant}" value="1" min="1">
+                    </div>
+                    <div class="input-grupo">
+                        <label>Con:</label>
+                        <select id="${idEntrada}">
+                            ${opcionesEntradaHTML}
+                        </select>
+                    </div>
+                    <button id="${idBtn}" class="btn-copiar" onclick="copiarAlPortapapeles('${segundo}', '${idCant}', '${idEntrada}', '${idBtn}')">
+                        📋 Copiar
+                    </button>
+                </div>
+            `;
+            contenedor.appendChild(card);
+        });
+    }
+
+    // Función mejorada para armar el texto y copiarlo al portapapeles (Compatible con todo)
+    window.copiarAlPortapapeles = function(nombreSegundo, idCant, idEntrada, idBtn) {
+        const cantidad = document.getElementById(idCant).value;
+        const entrada = document.getElementById(idEntrada).value;
+        
+        let textoFinal = `${cantidad}x ${nombreSegundo}`;
+        if (entrada !== "Sin entrada") {
+            textoFinal += ` (Entrada: ${entrada})`;
+        }
+
+        try {
+            // 1. Creamos un cuadro de texto invisible temporal
+            const inputTemporal = document.createElement("textarea");
+            inputTemporal.value = textoFinal;
+            
+            // 2. Lo agregamos a la pantalla (oculto)
+            inputTemporal.style.position = "absolute";
+            inputTemporal.style.left = "-9999px";
+            document.body.appendChild(inputTemporal);
+            
+            // 3. Seleccionamos el texto (funciona en celulares también)
+            inputTemporal.select();
+            inputTemporal.setSelectionRange(0, 99999); 
+            
+            // 4. Damos la orden clásica de copiar
+            document.execCommand("copy");
+            
+            // 5. Borramos el cuadro invisible para dejar todo limpio
+            document.body.removeChild(inputTemporal);
+
+            // Efecto visual en el botón
+            const btn = document.getElementById(idBtn);
+            btn.innerHTML = "✅ ¡Copiado!";
+            btn.classList.add("copiado");
+            
+            // Restaurar el botón después de 1.5 segundos
+            setTimeout(() => {
+                btn.innerHTML = "📋 Copiar";
+                btn.classList.remove("copiado");
+            }, 1500);
+
+        } catch (err) {
+            alert("Tu navegador bloqueó la copia. Intenta seleccionarlo manualmente.");
+            console.error(err);
+        }
+    };
+
+</script>
+
+</body>
+</html>
